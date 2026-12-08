@@ -10,3 +10,8 @@ Assumptions: English, story-style text, public open data (TinyStories text, data
 
 Checkpoints in out/, loss log in out/loss_log.csv. Use --local file.txt in prepare_data.py for your own text.
 Expect short simple coherent stories, not ChatGPT-style answers.
+
+## Track B: fine-tune (not from scratch)
+`finetune/qlora_kaggle.py`: QLoRA of Qwen/Qwen3.5-4B (Apache-2.0) on a Kaggle GPU. Untested until a GPU run.
+## API
+`api/index.py` + `vercel.json`: Vercel front with API-key auth, own model first, hosted fallback.
