@@ -1,0 +1,58 @@
+"""I Metanic LLM API front (Vercel Python function, stdlib only).
+POST /api/chat   {"messages":[{"role":"user","content":"hi"}], "max_tokens":256}
+Auth: header  Authorization: Bearer <key>   (keys in env IMETANIC_API_KEYS, comma separated; IMETANIC_ADMIN_KEY for admin)
+Chain: OWN_URL (own model host, OpenAI-style /v1/chat/completions) first, then Groq fallback (GROQ_API_KEY, GROQ_MODEL).
+Branding: replies always say model "I-Metanic-LLM". The serving path is shown ONLY to the admin key as meta.path.
+"""
+import json, os, hmac, time, urllib.request
+from http.server import BaseHTTPRequestHandler
+
+NAME = "I-Metanic-LLM"
+
+def _keys(var): return [k.strip() for k in os.environ.get(var, "").split(",") if k.strip()]
+def _auth(h):
+    tok = (h.get("Authorization") or "").removeprefix("Bearer ").strip()
+    if not tok: return None
+    admin = os.environ.get("IMETANIC_ADMIN_KEY", "")
+    if admin and hmac.compare_digest(tok, admin): return "admin"
+    return "user" if any(hmac.compare_digest(tok, k) for k in _keys("IMETANIC_API_KEYS")) else None
+
+def _post(url, body, key=None, timeout=25):
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", "User-Agent": "imetanic/1"})
+    if key: req.add_header("Authorization", "Bearer " + key)
+    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read())
+
+SYSTEM = {"role": "system", "content": "You are I Metanic LLM. Answer in the user's language (English, Tamil or Tanglish)."}
+
+def run_chain(messages, max_tokens):
+    msgs = [SYSTEM] + [m for m in messages if m.get("role") != "system"]
+    own = os.environ.get("OWN_URL")
+    if own:
+        try:
+            r = _post(own.rstrip("/") + "/v1/chat/completions", {"model": "own", "messages": msgs, "max_tokens": max_tokens}, os.environ.get("OWN_KEY"), 20)
+            return r["choices"][0]["message"]["content"], "own"
+        except Exception: pass
+    gk = os.environ.get("GROQ_API_KEY")
+    if gk:
+        r = _post("https://api.groq.com/openai/v1/chat/completions", {"model": os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"), "messages": msgs, "max_tokens": max_tokens}, gk, 25)
+        return r["choices"][0]["message"]["content"], "fallback"
+    raise RuntimeError("no backend available")
+
+class handler(BaseHTTPRequestHandler):
+    def _send(self, code, obj):
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        self._send(200, {"name": NAME, "status": "ok"})
+    def do_POST(self):
+        role = _auth(self.headers)
+        if not role: return self._send(401, {"error": "invalid api key"})
+        try:
+            n = int(self.headers.get("Content-Length", 0)); d = json.loads(self.rfile.read(n) or b"{}")
+            text, path = run_chain(d.get("messages", []), min(int(d.get("max_tokens", 256)), 1024))
+        except Exception:
+            return self._send(502, {"error": "model unavailable"})
+        out = {"model": NAME, "created": int(time.time()), "choices": [{"message": {"role": "assistant", "content": text}}]}
+        if role == "admin": out["meta"] = {"path": path}
+        self._send(200, out)
