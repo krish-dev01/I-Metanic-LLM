@@ -8,3 +8,4 @@ slm
 *.py
 !api/index.py
 train.py
+!api/validators.py
