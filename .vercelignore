@@ -1,0 +1,10 @@
+api/__pycache__
+finetune
+data
+out
+.git
+requirements.txt
+slm
+*.py
+!api/index.py
+train.py
