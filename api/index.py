@@ -10,6 +10,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from http.server import BaseHTTPRequestHandler
 import validators
+from urllib.parse import urlparse, parse_qs
+
+def _route(path):
+    u = urlparse(path); q = parse_qs(u.query).get('route')
+    return ('/' + q[0] if q else u.path).rstrip('/')
 
 NAME = "I-Metanic-LLM"
 
@@ -48,13 +53,13 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        if self.path.rstrip("/").endswith("/models"):
+        if _route(self.path).endswith("/models"):
             return self._send(200, {"object": "list", "data": [{"id": NAME, "object": "model", "owned_by": "imetanic"}]})
         self._send(200, {"name": NAME, "status": "ok", "docs": "https://github.com/krish-dev01/I-Metanic-LLM/blob/main/docs/API.md"})
     def do_POST(self):
         role = _auth(self.headers)
         if not role: return self._send(401, {"error": "invalid api key"})
-        if self.path.rstrip("/").split("?")[0].endswith("/validate"):   # rules only: no model, nothing leaves Vercel
+        if _route(self.path).endswith("/validate"):   # rules only: no model, nothing leaves Vercel
             try:
                 n = int(self.headers.get("Content-Length", 0)); d = json.loads(self.rfile.read(n) or b"{}")
                 kind = d.get("kind"); fn = validators.CHECKS[kind]
