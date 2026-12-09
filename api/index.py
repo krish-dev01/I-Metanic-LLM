@@ -2,6 +2,7 @@
 POST /api/chat   {"messages":[{"role":"user","content":"hi"}], "max_tokens":256}
 Auth: header  Authorization: Bearer <key>   (keys in env IMETANIC_API_KEYS, comma separated; IMETANIC_ADMIN_KEY for admin)
 Chain: OWN_URL (own model host, OpenAI-style /v1/chat/completions) first, then Groq fallback (GROQ_API_KEY, GROQ_MODEL).
+Privacy: by default NOTHING goes to the outside fallback. Only a request with "allow_fallback": true (and not "sensitive": true) may use it.
 Branding: replies always say model "I-Metanic-LLM". The serving path is shown ONLY to the admin key as meta.path.
 """
 import json, os, hmac, time, urllib.request
@@ -24,7 +25,7 @@ def _post(url, body, key=None, timeout=25):
 
 SYSTEM = {"role": "system", "content": "You are I Metanic LLM. Answer in the user's language (English, Tamil or Tanglish)."}
 
-def run_chain(messages, max_tokens):
+def run_chain(messages, max_tokens, allow_fallback=False):
     msgs = [SYSTEM] + [m for m in messages if m.get("role") != "system"]
     own = os.environ.get("OWN_URL")
     if own:
@@ -33,7 +34,7 @@ def run_chain(messages, max_tokens):
             return r["choices"][0]["message"]["content"], "own"
         except Exception: pass
     gk = os.environ.get("GROQ_API_KEY")
-    if gk:
+    if gk and allow_fallback:
         r = _post("https://api.groq.com/openai/v1/chat/completions", {"model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"), "messages": msgs, "max_tokens": max_tokens}, gk, 25)
         return r["choices"][0]["message"]["content"], "fallback"
     raise RuntimeError("no backend available")
@@ -50,7 +51,7 @@ class handler(BaseHTTPRequestHandler):
         if not role: return self._send(401, {"error": "invalid api key"})
         try:
             n = int(self.headers.get("Content-Length", 0)); d = json.loads(self.rfile.read(n) or b"{}")
-            text, path = run_chain(d.get("messages", []), min(int(d.get("max_tokens", 256)), 1024))
+            text, path = run_chain(d.get("messages", []), min(int(d.get("max_tokens", 256)), 1024), d.get("allow_fallback") is True and d.get("sensitive") is not True)
         except Exception:
             return self._send(502, {"error": "model unavailable"})
         out = {"model": NAME, "created": int(time.time()), "choices": [{"message": {"role": "assistant", "content": text}}]}

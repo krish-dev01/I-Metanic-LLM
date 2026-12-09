@@ -15,3 +15,4 @@ Expect short simple coherent stories, not ChatGPT-style answers.
 `finetune/qlora_kaggle.py`: QLoRA of Qwen/Qwen3.5-4B (Apache-2.0) on a Kaggle GPU. Untested until a GPU run.
 ## API
 `api/index.py` + `vercel.json`: Vercel front with API-key auth, own model first, hosted fallback.
+Privacy default: the Groq fallback is OFF per request. Send `"allow_fallback": true` only for non-sensitive prompts; `"sensitive": true` always blocks it. Never send company data to the fallback.
