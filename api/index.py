@@ -34,7 +34,7 @@ def run_chain(messages, max_tokens):
         except Exception: pass
     gk = os.environ.get("GROQ_API_KEY")
     if gk:
-        r = _post("https://api.groq.com/openai/v1/chat/completions", {"model": os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"), "messages": msgs, "max_tokens": max_tokens}, gk, 25)
+        r = _post("https://api.groq.com/openai/v1/chat/completions", {"model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"), "messages": msgs, "max_tokens": max_tokens}, gk, 25)
         return r["choices"][0]["message"]["content"], "fallback"
     raise RuntimeError("no backend available")
 
