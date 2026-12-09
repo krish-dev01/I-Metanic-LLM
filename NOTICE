@@ -1,0 +1,3 @@
+I Metanic LLM
+Code in this repository: Apache-2.0.
+Model weights: none are published yet. If a fine-tune of Qwen/Qwen3.5-* (Apache-2.0, https://huggingface.co/Qwen) is released, its license and copyright notice must ship with the weights and the changes must be stated.

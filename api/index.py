@@ -1,5 +1,5 @@
 """I Metanic LLM API front (Vercel Python function, stdlib only).
-POST /api/chat   {"messages":[{"role":"user","content":"hi"}], "max_tokens":256}
+POST /v1/chat/completions (alias /api/chat)   {"messages":[{"role":"user","content":"hi"}], "max_tokens":256}
 Auth: header  Authorization: Bearer <key>   (keys in env IMETANIC_API_KEYS, comma separated; IMETANIC_ADMIN_KEY for admin)
 Chain: OWN_URL (own model host, OpenAI-style /v1/chat/completions) first, then Groq fallback (GROQ_API_KEY, GROQ_MODEL).
 Privacy: by default NOTHING goes to the outside fallback. Only a request with "allow_fallback": true (and not "sensitive": true) may use it.
@@ -48,11 +48,13 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        self._send(200, {"name": NAME, "status": "ok"})
+        if self.path.rstrip("/").endswith("/models"):
+            return self._send(200, {"object": "list", "data": [{"id": NAME, "object": "model", "owned_by": "imetanic"}]})
+        self._send(200, {"name": NAME, "status": "ok", "docs": "https://github.com/krish-dev01/I-Metanic-LLM/blob/main/docs/API.md"})
     def do_POST(self):
         role = _auth(self.headers)
         if not role: return self._send(401, {"error": "invalid api key"})
-        if self.path.rstrip("/").endswith("/validate"):   # rules only: no model, nothing leaves Vercel
+        if self.path.rstrip("/").split("?")[0].endswith("/validate"):   # rules only: no model, nothing leaves Vercel
             try:
                 n = int(self.headers.get("Content-Length", 0)); d = json.loads(self.rfile.read(n) or b"{}")
                 kind = d.get("kind"); fn = validators.CHECKS[kind]
@@ -67,6 +69,7 @@ class handler(BaseHTTPRequestHandler):
             text, path = run_chain(d.get("messages", []), min(int(d.get("max_tokens", 256)), 1024), d.get("allow_fallback") is True and d.get("sensitive") is not True)
         except Exception:
             return self._send(502, {"error": "model unavailable"})
-        out = {"model": NAME, "created": int(time.time()), "choices": [{"message": {"role": "assistant", "content": text}}]}
+        out = {"id": "chatcmpl-" + os.urandom(6).hex(), "object": "chat.completion", "model": NAME, "created": int(time.time()),
+               "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
         if role == "admin": out["meta"] = {"path": path}
         self._send(200, out)
