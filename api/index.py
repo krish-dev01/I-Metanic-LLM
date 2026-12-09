@@ -6,7 +6,10 @@ Privacy: by default NOTHING goes to the outside fallback. Only a request with "a
 Branding: replies always say model "I-Metanic-LLM". The serving path is shown ONLY to the admin key as meta.path.
 """
 import json, os, hmac, time, urllib.request
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from http.server import BaseHTTPRequestHandler
+import validators
 
 NAME = "I-Metanic-LLM"
 
@@ -49,6 +52,16 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         role = _auth(self.headers)
         if not role: return self._send(401, {"error": "invalid api key"})
+        if self.path.rstrip("/").endswith("/validate"):   # rules only: no model, nothing leaves Vercel
+            try:
+                n = int(self.headers.get("Content-Length", 0)); d = json.loads(self.rfile.read(n) or b"{}")
+                kind = d.get("kind"); fn = validators.CHECKS[kind]
+                data = d.get("data", {}); extra = {k: v for k, v in d.items() if k in ("tax_rate", "known_invoice_nos", "price_history", "opening")}
+                args = [data] if kind != "stock" else [data.get("movements", [])]
+                issues = fn(*args, **extra)
+            except Exception:
+                return self._send(400, {"error": "bad request: send {kind: invoice|stock|loan|day_end, data: {...}}"})
+            return self._send(200, {"model": NAME, "kind": kind, "ok": not any(i["severity"] == "error" for i in issues), "issues": issues})
         try:
             n = int(self.headers.get("Content-Length", 0)); d = json.loads(self.rfile.read(n) or b"{}")
             text, path = run_chain(d.get("messages", []), min(int(d.get("max_tokens", 256)), 1024), d.get("allow_fallback") is True and d.get("sensitive") is not True)
